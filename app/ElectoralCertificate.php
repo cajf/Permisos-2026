@@ -38,7 +38,12 @@ final class ElectoralCertificate {
             if (preg_match_all('/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})\b/',$context,$matches,PREG_SET_ORDER)) foreach($matches as $m) if(checkdate((int)$m[2],(int)$m[1],(int)$m[3])) $dates[]=sprintf('%04d-%02d-%02d',$m[3],$m[2],$m[1]);
         }
         $numbers=array_values(array_unique($numbers));$dates=array_values(array_unique($dates));
+        // Evidencia positiva de otro documento; la ausencia de palabras electorales no basta.
+        $electoralHint=(bool)preg_match('/ELECTORAL|REGISTRADUR|ELECCION|VOTACION|JURADO/',$text);
+        $unrelatedType='';
+        if(!$recognized && !$electoralHint && preg_match('/\b(CERTIFICADO\s+LABORAL|CERTIFICACION\s+LABORAL|CONSTANCIA\s+LABORAL|CERTIFICADO\s+(?:DE\s+)?ESTUDIOS|HISTORIA\s+CLINICA|FACTURA\s+(?:ELECTRONICA|DE\s+VENTA)|REGISTRO\s+CIVIL\s+DE\s+(?:NACIMIENTO|MATRIMONIO|DEFUNCION))\b/',$text,$other))$unrelatedType=$other[1];
         return ['recognized'=>(bool)$recognized,'documents'=>$recognized?$numbers:[],'dates'=>$recognized?$dates:[],'read_fields'=>$readFields,
+            'unrelated_type'=>$unrelatedType,'electoral_hint'=>$electoralHint,
             'field_status'=>['certificate_type'=>$recognized?'read':'missing','document_number'=>count($numbers)===1?'read':($numbers?'ambiguous':'missing'),'election_date'=>count($dates)===1?'read':($dates?'ambiguous':'missing')]];
     }
     /** Texto observado para diagnóstico, incluso dudoso. Nunca alimenta la validación. */
@@ -262,6 +267,7 @@ final class ElectoralCertificate {
                             try {
                                 $retry=self::command([self::binary('tesseract'),$retryImage,'stdout','-l','spa','--psm','11','tsv'],$dir,min($deadline,microtime(true)+15));
                                 $alternative=self::fromTsv($retry,$kind);$passes++;
+                                $typeEvidence=self::mergeTypeEvidence($parsed,$alternative);
                                 $combinedStatus=self::combinedFieldStatus($parsed,$alternative);
                                 $readFields=[];
                                 foreach(['certificate_type','document_number','election_date'] as $field) $readFields[$field]=array_values(array_unique(array_merge($parsed['read_fields'][$field]??[],$alternative['read_fields'][$field]??[])));
@@ -273,6 +279,7 @@ final class ElectoralCertificate {
                                 }
                                 $parsed['read_fields']=$readFields;
                                 $parsed['field_status']=$combinedStatus;
+                                $parsed=array_replace($parsed,$typeEvidence);
                             } catch(RuntimeException $retryError) {
                                 $result['reasons'][]='La segunda lectura de '.$file['original_name'].' no se completó. '.$retryError->getMessage();
                             }
@@ -290,6 +297,7 @@ final class ElectoralCertificate {
                                         throw new RuntimeException('Memoria insuficiente para PP-OCR');
                                     }
                                     $second=self::parse($pp['lines'],$kind,$pp['observed_lines']);
+                                    $typeEvidence=self::mergeTypeEvidence($parsed,$second);
                                     $documents=array_values(array_unique(array_merge($parsed['documents'],$second['documents'])));
                                     $dates=array_values(array_unique(array_merge($parsed['dates'],$second['dates'])));
                                     $conflict=count($documents)>1 || count($dates)>1;
@@ -300,6 +308,7 @@ final class ElectoralCertificate {
                                     $parsed['documents']=$conflict?[]:$documents;$parsed['dates']=$conflict?[]:$dates;
                                     $parsed['second_stage']=$pp['engine'];
                                     $parsed['field_status']=$fieldStatus;
+                                    $parsed=array_replace($parsed,$typeEvidence);
                                     if($conflict)$result['reasons'][]='Los motores OCR encontraron valores distintos. Revisión manual obligatoria.';
                                     $passes++;
                                 } catch(Throwable $error) {
@@ -337,6 +346,12 @@ final class ElectoralCertificate {
         return self::readFiles($files,($category['slug']==='jurado'?'jurado':'sufragar'),(int)$owner['id']);
     }
     public static function validate(array $report,string $identification,array $slots,?string $today=null): array {
+        $documents=$report['documents']??[];
+        $allUnrelated=$documents!==[];
+        foreach($documents as $document)$allUnrelated=$allUnrelated && empty($document['recognized']) && empty($document['electoral_hint']) && !empty($document['unrelated_type']);
+        ensure(!$allUnrelated,($report['kind']??'sufragar')==='jurado'
+            ?'El documento leído corresponde a otro tipo de soporte. Adjunte la constancia de prestación de servicios como jurado de votación.'
+            :'El documento leído corresponde a otro tipo de soporte. Adjunte el certificado electoral colombiano.');
         $expected=self::documentNumber($identification);$valid=[];
         foreach($report['documents'] as $document) {
             if(!$document['recognized']) continue;
@@ -360,6 +375,10 @@ final class ElectoralCertificate {
             $report['reasons'][]='No se identificaron inequívocamente el soporte electoral colombiano requerido, la cédula y una fecha de elecciones coincidente. Es obligatoria la revisión manual del soporte y del plazo de disfrute.';
         }
         return $report;
+    }
+    private static function mergeTypeEvidence(array $first,array $second):array {
+        $hint=!empty($first['electoral_hint']) || !empty($second['electoral_hint']) || !empty($first['recognized']) || !empty($second['recognized']);
+        return ['electoral_hint'=>$hint,'unrelated_type'=>$hint?'':(($first['unrelated_type']??'')?:($second['unrelated_type']??''))];
     }
     public static function deadline(string $date,string $kind): string {
         if($kind!=='jurado') return (new DateTimeImmutable($date))->modify('+30 days')->format('Y-m-d');

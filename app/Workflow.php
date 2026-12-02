@@ -136,6 +136,7 @@ final class Workflow {
                 ensure(validDate($birth) && $birth<$clock->format('Y-m-d'),'Talento Humano debe registrar una fecha de nacimiento válida antes de solicitar Cumpleaños.');
                 $birthdayYear=filter_var($input['birthday_year']??$year,FILTER_VALIDATE_INT);
                 ensure($birthdayYear!==false && $birthdayYear>=$year-1 && $birthdayYear<=$year,'Seleccione una vigencia de cumpleaños válida.');
+                AnnualLeave::validateBirthdayDates($birth,$birthdayYear,$slots);
             }
             if (in_array($category['slug'],AnnualLeave::TYPES,true)) {
                 $benefitYear=$birthdayYear??$year;
@@ -160,6 +161,7 @@ final class Workflow {
             }
             $snapshotData=array_intersect_key($owner,array_flip(['name','identification','job_title','code','grade','department','appointment_type','job_category','high_rank']));
             $snapshotData['ordinary_quota_minutes']=ordinaryQuotaLimit($owner);
+            if($birthdayYear!==null)$snapshotData['birth_date']=$birth;
             if ($ordinary) $snapshotData['medical_appointment']=$medical;
             if($category['slug']==='acto'){ $snapshotData['act_workdays']=[];foreach($slots as $slot)$snapshotData['act_workdays'][$slot['date']]=$this->calendar->periods($slot['date']); }
             if($category['slug']==='jurado') $snapshotData['jury_role']=$input['jury_role'];
@@ -342,6 +344,12 @@ final class Workflow {
             ensure($checked['status']==='verified','La lectura electoral guardada no es concluyente. Devuelva la solicitud para revisar el soporte.');
             $hashes=array_column(rows('SELECT sha256 FROM attachments WHERE request_id=?',[$id]),'sha256');
             foreach($checked['documents'] as $document) if($document['recognized']) ensure(in_array($document['sha256'],$hashes,true),'Falta el soporte que se utilizó para validar el certificado electoral. Devuelva la solicitud para corregir.');
+        }
+        if($category['slug']==='cumpleanos') {
+            $birthdaySnapshot=json_decode($request['snapshot'],true,512,JSON_THROW_ON_ERROR);
+            $birthdayBirth=$birthdaySnapshot['birth_date']??'';
+            if(!$birthdayBirth)$birthdayBirth=row('SELECT birth_date FROM persons WHERE id=?',[$request['user_id']])['birth_date']??'';
+            AnnualLeave::validateBirthdayDates($birthdayBirth,(int)$request['birthday_year'],rows('SELECT date FROM request_slots WHERE request_id=?',[$id]));
         }
         $quotaSnapshot=$category['slug']==='ordinario'?json_decode($request['snapshot'],true):[];
         $medical=($quotaSnapshot['medical_appointment']??false)===true;

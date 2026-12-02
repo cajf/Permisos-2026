@@ -54,10 +54,10 @@ refuses(fn()=>$cal->slots([['date'=>'2026-12-07','start'=>'22:00','end'=>'06:30'
 refuses(fn()=>$cal->slots([['date'=>'2026-12-07','start'=>'07:30','end'=>'08:30','special'=>1,'periods'=>[['start'=>'00:00','end'=>'08:00']]]],new DateTimeImmutable($today)),'Un formulario anterior no reactiva horarios personalizados');
 
 run("UPDATE categories SET supports_required=0 WHERE slug IN ('cumpleanos','academico')");
-$birthday=['category_id'=>cat('cumpleanos')['id'],'birthday_year'=>'2026','justification'=>'Disfrute del beneficio anual de cumpleaños','slots'=>[['date'=>'2026-12-09','mode'=>'full']]];
+$birthday=['category_id'=>cat('cumpleanos')['id'],'birthday_year'=>'2026','justification'=>'Disfrute del beneficio anual de cumpleaños','slots'=>[['date'=>'2026-12-21','mode'=>'full']]];
 $birthdayId=$wf->submit(person(9),$birthday,[],null,new DateTimeImmutable($today.' 06:00'));
 check((int)row('SELECT birthday_year FROM requests WHERE id=?',[$birthdayId])['birthday_year']===2026,'Cumpleaños registra la vigencia y exige una jornada completa');
-$duplicateBirthday=$birthday;$duplicateBirthday['slots']=[['date'=>'2026-12-07','mode'=>'full']];
+$duplicateBirthday=$birthday;$duplicateBirthday['slots']=[['date'=>'2026-12-22','mode'=>'full']];
 refuses(fn()=>$wf->submit(person(9),$duplicateBirthday,[],null,new DateTimeImmutable($today.' 06:00')),'Una solicitud pendiente reserva el único cumpleaños de la vigencia');
 $wf->cancel(person(9),$birthdayId,'Cancela antes de disfrutar el beneficio');
 $birthdayId=$wf->submit(person(9),$duplicateBirthday,[],null,new DateTimeImmutable($today.' 06:00'));
@@ -69,7 +69,7 @@ $wf->reviewCancellation(person(13),$birthdayId,true,'Cancela sin tiempo disfruta
 $carry=$duplicateBirthday;$carry['slots']=[['date'=>'2027-01-29','mode'=>'full']];
 $carryId=$wf->submit(person(9),$carry,[],null,new DateTimeImmutable($today.' 06:00'));
 check((int)row('SELECT birthday_year FROM requests WHERE id=?',[$carryId])['birthday_year']===2026,'Nacimiento en diciembre permite disfrutar la vigencia anterior hasta el 30 de enero');
-$year2027=$duplicateBirthday;$year2027['birthday_year']='2027';$year2027['slots']=[['date'=>'2027-01-28','mode'=>'full']];
+$year2027=$duplicateBirthday;$year2027['birthday_year']='2027';$year2027['slots']=[['date'=>'2027-12-27','mode'=>'full']];
 $year2027Id=$wf->submit(person(9),$year2027,[],null,new DateTimeImmutable('2027-01-04 06:00'));
 check((int)row('SELECT birthday_year FROM requests WHERE id=?',[$year2027Id])['birthday_year']===2027,'El traslado de diciembre no consume el beneficio de la nueva vigencia');
 $late=$birthday;$late['slots']=[['date'=>'2027-02-01','mode'=>'full']];

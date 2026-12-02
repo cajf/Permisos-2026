@@ -4,6 +4,18 @@ declare(strict_types=1);
 final class AnnualLeave {
     public const TYPES=['bienestar','receso','quinquenio','cumpleanos'];
 
+    public static function birthdayWindow(string $birth,int $year): array {
+        ensure(validDate($birth),'Talento Humano debe registrar una fecha de nacimiento válida antes de solicitar Cumpleaños.');
+        $start=(new DateTimeImmutable($year.substr($birth,4)))->format('Y-m-d');
+        return ['start'=>$start,'end'=>substr($birth,5,2)==='12'?($year+1).'-01-30':$year.'-12-31'];
+    }
+
+    public static function validateBirthdayDates(string $birth,int $year,array $slots):void {
+        $window=self::birthdayWindow($birth,$year);
+        foreach($slots as $slot) ensure($slot['date']>=$window['start'] && $slot['date']<=$window['end'],
+            'El disfrute de Cumpleaños debe ser el mismo día del cumpleaños o posterior: entre '.$window['start'].' y '.$window['end'].' para la vigencia '.$year.'.');
+    }
+
     public static function limit(string $type,int $year): ?int {
         $value=setting("annual_days_{$type}_{$year}",$type==='cumpleanos'?'1':'');
         return $value===''?null:(int)$value;

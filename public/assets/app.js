@@ -104,6 +104,10 @@ if(form){
    date.hidden=date.disabled=recess;date.required=!recess;
    choice.hidden=choice.disabled=!recess;choice.required=recess;
    date.setCustomValidity('');choice.setCustomValidity('');
+   const birthdayWindow=slug==='cumpleanos'?JSON.parse(form.dataset.birthdayWindows||'{}')[year]:null;
+   date.min=birthdayWindow?.start||form.dataset.minimumDate;
+   if(birthdayWindow)date.max=birthdayWindow.end;else date.removeAttribute('max');
+   if(birthdayWindow&&date.value&&(date.value<birthdayWindow.start||date.value>birthdayWindow.end))date.setCustomValidity(`El disfrute de Cumpleaños debe estar entre ${birthdayWindow.start} y ${birthdayWindow.end}, desde el cumpleaños de la vigencia elegida.`);
    mode.querySelector('option[value=hours]').disabled=fullOnly;
    mode.querySelector('option[value=full]').disabled=slug==='acto';
    if(fullOnly)mode.value='full';else if(slug==='acto')mode.value='hours';
