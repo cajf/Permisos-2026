@@ -38,12 +38,19 @@ final class ElectoralCertificate {
             if (preg_match_all('/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})\b/',$context,$matches,PREG_SET_ORDER)) foreach($matches as $m) if(checkdate((int)$m[2],(int)$m[1],(int)$m[3])) $dates[]=sprintf('%04d-%02d-%02d',$m[3],$m[2],$m[1]);
         }
         $numbers=array_values(array_unique($numbers));$dates=array_values(array_unique($dates));
-        // Evidencia positiva de otro documento; la ausencia de palabras electorales no basta.
-        $electoralHint=(bool)preg_match('/ELECTORAL|REGISTRADUR|ELECCION|VOTACION|JURADO/',$text);
+        // Clasificar solo con texto de alta confianza ya obtenido; no añadir lecturas OCR.
+        $certificate=(bool)preg_match('/\b(?:CERTIFICADO|CONSTANCIA|CERTIFICACION)\b/u',$text);
+        $registry=(bool)preg_match('/\bREGISTRADUR\w*\b/u',$text);
+        $electoralHint=$kind==='jurado'
+            ?(bool)(preg_match('/\bJURADOS?\b/u',$text) && ($certificate || $registry || preg_match('/\b(?:PRESTACION|SERVICIOS?|CUMPLIO|EJERCIO)\b/u',$text)))
+            :(bool)(($certificate || $registry) && preg_match('/\bELECTORAL(?:ES)?\b/u',$text));
+        $wordCount=preg_match_all('/\b[\p{L}]{2,}\b/u',$text);
+        $sufficientText=$wordCount>=20 && mb_strlen(preg_replace('/\s+/u','',$text))>=100;
         $unrelatedType='';
-        if(!$recognized && !$electoralHint && preg_match('/\b(CERTIFICADO\s+LABORAL|CERTIFICACION\s+LABORAL|CONSTANCIA\s+LABORAL|CERTIFICADO\s+(?:DE\s+)?ESTUDIOS|HISTORIA\s+CLINICA|FACTURA\s+(?:ELECTRONICA|DE\s+VENTA)|REGISTRO\s+CIVIL\s+DE\s+(?:NACIMIENTO|MATRIMONIO|DEFUNCION))\b/',$text,$other))$unrelatedType=$other[1];
+        if(!$recognized && !$electoralHint && preg_match('/\b(CERTIFICADO\s+LABORAL|CERTIFICACION\s+LABORAL|CONSTANCIA\s+LABORAL|CERTIFICADO\s+(?:DE\s+)?ESTUDIOS|HISTORIA\s+CLINICA|FACTURA\s+(?:ELECTRONICA|DE\s+VENTA)|REGISTRO\s+CIVIL\s+DE\s+(?:NACIMIENTO|MATRIMONIO|DEFUNCION)|(?:INFORME|INFORMACION)\s+PRESUPUESTAL\s+Y\s+BANCARI[AO])\b/',$text,$other))$unrelatedType=$other[1];
+        if(!$recognized && !$electoralHint && $sufficientText && $unrelatedType==='')$unrelatedType='DOCUMENTO LEGIBLE SIN INDICIOS DEL CERTIFICADO REQUERIDO';
         return ['recognized'=>(bool)$recognized,'documents'=>$recognized?$numbers:[],'dates'=>$recognized?$dates:[],'read_fields'=>$readFields,
-            'unrelated_type'=>$unrelatedType,'electoral_hint'=>$electoralHint,
+            'unrelated_type'=>$unrelatedType,'electoral_hint'=>$electoralHint,'sufficient_text'=>$sufficientText,
             'field_status'=>['certificate_type'=>$recognized?'read':'missing','document_number'=>count($numbers)===1?'read':($numbers?'ambiguous':'missing'),'election_date'=>count($dates)===1?'read':($dates?'ambiguous':'missing')]];
     }
     /** Texto observado para diagnóstico, incluso dudoso. Nunca alimenta la validación. */
@@ -347,9 +354,12 @@ final class ElectoralCertificate {
     }
     public static function validate(array $report,string $identification,array $slots,?string $today=null): array {
         $documents=$report['documents']??[];
-        $allUnrelated=$documents!==[];
-        foreach($documents as $document)$allUnrelated=$allUnrelated && empty($document['recognized']) && empty($document['electoral_hint']) && !empty($document['unrelated_type']);
-        ensure(!$allUnrelated,($report['kind']??'sufragar')==='jurado'
+        $hasExpected=false;$hasUnrelated=false;
+        foreach($documents as $document){
+            $hasExpected=$hasExpected || !empty($document['recognized']) || !empty($document['electoral_hint']);
+            $hasUnrelated=$hasUnrelated || ((!empty($document['sufficient_text']) || !empty($document['unrelated_type'])) && empty($document['recognized']) && empty($document['electoral_hint']));
+        }
+        ensure($hasExpected || !$hasUnrelated,($report['kind']??'sufragar')==='jurado'
             ?'El documento leído corresponde a otro tipo de soporte. Adjunte la constancia de prestación de servicios como jurado de votación.'
             :'El documento leído corresponde a otro tipo de soporte. Adjunte el certificado electoral colombiano.');
         $expected=self::documentNumber($identification);$valid=[];
@@ -378,7 +388,7 @@ final class ElectoralCertificate {
     }
     private static function mergeTypeEvidence(array $first,array $second):array {
         $hint=!empty($first['electoral_hint']) || !empty($second['electoral_hint']) || !empty($first['recognized']) || !empty($second['recognized']);
-        return ['electoral_hint'=>$hint,'unrelated_type'=>$hint?'':(($first['unrelated_type']??'')?:($second['unrelated_type']??''))];
+        return ['electoral_hint'=>$hint,'sufficient_text'=>!empty($first['sufficient_text'])||!empty($second['sufficient_text']),'unrelated_type'=>$hint?'':(($first['unrelated_type']??'')?:($second['unrelated_type']??''))];
     }
     public static function deadline(string $date,string $kind): string {
         if($kind!=='jurado') return (new DateTimeImmutable($date))->modify('+30 days')->format('Y-m-d');
